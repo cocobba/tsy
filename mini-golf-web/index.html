@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<title>Mini Golf with Obstacles</title>
+<style>
+  body { margin: 0; overflow: hidden; background: black; }
+  canvas { display: block; margin: auto; background: #0a6620; }
+</style>
+</head>
+<body>
+<canvas id="gameCanvas" width="800" height="600"></canvas>
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+const WIDTH = canvas.width;
+const HEIGHT = canvas.height;
+
+// 게임 상태
+let state = "menu"; // menu, loading, play, clear
+
+// 버튼
+const startPos = {x: WIDTH/2, y: HEIGHT/2 + 100};
+const startRadius = 50;
+const retryPos = {x: WIDTH/2, y: HEIGHT/2 + 100};
+const retryRadius = 50;
+
+// 로딩
+const loadingWidth = 400;
+const loadingHeight = 30;
+let loadingProgress = 0;
+let loadingStartTime = 0;
+const loadingDuration = 5;
+
+// 공
+let ball = {x:100, y:HEIGHT/2, radius:20, color:'white', speed:{x:0,y:0}};
+let dragging = false;
+let dragStart = null;
+let dragTime = 0;
+
+// 구멍
+const hole = {x: WIDTH-150, y: HEIGHT/2, radius:30};
+
+// 장애물
+let obstacles = [];
+const NUM_OBSTACLES = 5;
+const OBSTACLE_SIZE = {w:80, h:20};
+
+// 속도 제한
+const MAX_SPEED = 400;
+
+// 마우스
+let mouse = {x:0,y:0};
+
+// 폰트
+const fontBig = "80px Arial";
+const fontMid = "50px Arial";
+
+function generateObstacles(){
+    obstacles = [];
+    for(let i=0;i<NUM_OBSTACLES;i++){
+        while(true){
+            let x = Math.random()*(WIDTH-200-100)+100;
+            let y = Math.random()*(HEIGHT-50-50)+50;
+            let rect = {x:x,y:y,w:OBSTACLE_SIZE.w,h:OBSTACLE_SIZE.h};
+            // 구멍/공 체크
+            if(!rectOverlap(rect,{x:hole.x-hole.radius,y:hole.y-hole.radius,w:hole.radius*2,h:hole.radius*2}) &&
+               !rectOverlap(rect,{x:ball.x-ball.radius,y:ball.y-ball.radius,w:ball.radius*2,h:ball.radius*2})){
+                obstacles.push(rect);
+                break;
+            }
+        }
+    }
+}
+
+function rectOverlap(r1,r2){
+    return !(r1.x+r1.w<r2.x || r1.x>r2.x+r2.w || r1.y+r1.h<r2.y || r1.y>r2.y+r2.h);
+}
+
+function distance(x1,y1,x2,y2){ return Math.hypot(x1-x2,y1-y2); }
+
+function drawMenu(){
+    ctx.fillStyle='black';
+    ctx.fillRect(0,0,WIDTH,HEIGHT);
+    ctx.fillStyle='white';
+    ctx.font = fontBig;
+    ctx.textAlign='center';
+    ctx.fillText("Play! Ball", WIDTH/2, HEIGHT/2 -150);
+    
+    // Start 버튼
+    let radius = startRadius;
+    if(distance(mouse.x,mouse.y,startPos.x,startPos.y)<startRadius) radius = startRadius*1.2;
+    ctx.fillStyle='red';
+    ctx.beginPath();
+    ctx.arc(startPos.x,startPos.y,radius,0,Math.PI*2);
+    ctx.fill();
+    ctx.strokeStyle='white';
+    ctx.lineWidth=3;
+    ctx.stroke();
+    ctx.font=fontMid;
+    ctx.fillStyle='white';
+    ctx.fillText("START", startPos.x,startPos.y+fontMid.replace(/\D/g,''/2)); // 대충 중앙 맞춤
+}
+
+function drawLoading(){
+    ctx.fillStyle='black';
+    ctx.fillRect(0,0,WIDTH,HEIGHT);
+    ctx.strokeStyle='gray';
+    ctx.lineWidth=3;
+    ctx.strokeRect(WIDTH/2 - loadingWidth/2, HEIGHT/2 - loadingHeight/2, loadingWidth, loadingHeight);
+    ctx.fillStyle='white';
+    ctx.fillRect(WIDTH/2 - loadingWidth/2 +3, HEIGHT/2 - loadingHeight/2 +3,
+        (loadingProgress/loadingDuration)*(loadingWidth-6), loadingHeight-6);
+}
+
+function drawPlay(){
+    ctx.fillStyle='#0a6620';
+    ctx.fillRect(0,0,WIDTH,HEIGHT);
+
+    // 구멍
+    ctx.fillStyle='black';
+    ctx.beginPath();
+    ctx.arc(hole.x,hole.y,hole.radius,0,Math.PI*2);
+    ctx.fill();
+    ctx.strokeStyle='white';
+    ctx.lineWidth=3;
+    ctx.stroke();
+
+    // 장애물
+    for(let r of obstacles){
+        ctx.fillStyle='blue';
+        ctx.fillRect(r.x,r.y,r.w,r.h);
+        ctx.strokeStyle='white';
+        ctx.lineWidth=3;
+        ctx.strokeRect(r.x,r.y,r.w,r.h);
+    }
+
+    // 공
+    ctx.fillStyle=ball.color;
+    ctx.beginPath();
+    ctx.arc(ball.x,ball.y,ball.radius,0,Math.PI*2);
+    ctx.fill();
+    ctx.strokeStyle='white';
+    ctx.lineWidth=3;
+    ctx.stroke();
+
+    // 드래그 화살표
+    if(dragging){
+        ctx.strokeStyle='yellow';
+        ctx.fillStyle='yellow';
+        ctx.lineWidth=3;
+        ctx.beginPath();
+        ctx.moveTo(ball.x,ball.y);
+        ctx.lineTo(mouse.x,mouse.y);
+        ctx.stroke();
+
+        let angle = Math.atan2(ball.y - mouse.y, ball.x - mouse.x);
+        let arrow_size = 10;
+        ctx.beginPath();
+        ctx.moveTo(mouse.x,mouse.y);
+        ctx.lineTo(mouse.x + arrow_size*Math.cos(angle + Math.PI/6), mouse.y + arrow_size*Math.sin(angle + Math.PI/6));
+        ctx.lineTo(mouse.x + arrow_size*Math.cos(angle - Math.PI/6), mouse.y + arrow_size*Math.sin(angle - Math.PI/6));
+        ctx.closePath();
+        ctx.fill();
+    }
+}
+
+function drawClear(){
+    ctx.fillStyle='#0a6620';
+    ctx.fillRect(0,0,WIDTH,HEIGHT);
+    ctx.fillStyle='white';
+    ctx.font=fontBig;
+    ctx.textAlign='center';
+    ctx.fillText("Stage Clear!", WIDTH/2, HEIGHT/2);
+
+    // Retry 버튼
+    let radius = retryRadius;
+    if(distance(mouse.x,mouse.y,retryPos.x,retryPos.y)<retryRadius) radius = retryRadius*1.2;
+    ctx.fillStyle='red';
+    ctx.beginPath();
+    ctx.arc(retryPos.x,retryPos.y,radius,0,Math.PI*2);
+    ctx.fill();
+    ctx.strokeStyle='white';
+    ctx.lineWidth=3;
+    ctx.stroke();
+    ctx.font=fontMid;
+    ctx.fillStyle='white';
+    ctx.fillText("Retry", retryPos.x,retryPos.y+fontMid.replace(/\D/g,''/2));
+}
+
+function checkCollisionWithObstacle(rect){
+    let closestX = Math.max(rect.x, Math.min(ball.x, rect.x + rect.w));
+    let closestY = Math.max(rect.y, Math.min(ball.y, rect.y + rect.h));
+    let dx = ball.x - closestX;
+    let dy = ball.y - closestY;
+    let dist = Math.hypot(dx, dy);
+    if(dist < ball.radius){
+        if(Math.abs(dx)>Math.abs(dy)) ball.speed.x = -ball.speed.x;
+        else ball.speed.y = -ball.speed.y;
+
+        let overlap = ball.radius - dist;
+        if(dist!=0){
+            ball.x += (dx/dist)*overlap;
+            ball.y += (dy/dist)*overlap;
+        }
+    }
+}
+
+// 이벤트
+canvas.addEventListener('mousemove', e=>{ mouse.x=e.offsetX; mouse.y=e.offsetY; });
+canvas.addEventListener('mousedown', e=>{
+    if(state=="menu" && distance(mouse.x,mouse.y,startPos.x,startPos.y)<startRadius){
+        state="loading"; loadingStartTime=Date.now()/1000;
+    }
+    else if(state=="play" && distance(mouse.x,mouse.y,ball.x,ball.y)<ball.radius){
+        dragging=true; dragStart={x:mouse.x,y:mouse.y}; dragTime=Date.now()/1000;
+    }
+    else if(state=="clear" && distance(mouse.x,mouse.y,retryPos.x,retryPos.y)<retryRadius){
+        ball = {x:100, y:HEIGHT/2, radius:20, color:'white', speed:{x:0,y:0}};
+        generateObstacles();
+        state="play";
+    }
+});
+canvas.addEventListener('mouseup', e=>{
+    if(dragging){
+        let drag_dx = mouse.x - ball.x;
+        let drag_dy = mouse.y - ball.y;
+        let drag_distance = Math.hypot(drag_dx,drag_dy);
+        let drag_duration = Math.max(Date.now()/1000 - dragTime,0.05);
+        let speed = Math.min(drag_distance/drag_duration*0.8, MAX_SPEED);
+        let angle = Math.atan2(drag_dy,drag_dx);
+        ball.speed.x = speed*Math.cos(angle);
+        ball.speed.y = speed*Math.sin(angle);
+        dragging=false;
+    }
+});
+
+function update(dt){
+    if(state=="loading"){
+        loadingProgress = Date.now()/1000 - loadingStartTime;
+        if(loadingProgress>=loadingDuration){
+            state="play";
+            generateObstacles();
+        }
+    }
+    else if(state=="play"){
+        if(!dragging){
+            ball.x += ball.speed.x*dt;
+            ball.y += ball.speed.y*dt;
+            // 벽
+            if(ball.x-ball.radius<0){ ball.x=ball.radius; ball.speed.x=-ball.speed.x; }
+            if(ball.x+ball.radius>WIDTH){ ball.x=WIDTH-ball.radius; ball.speed.x=-ball.speed.x; }
+            if(ball.y-ball.radius<0){ ball.y=ball.radius; ball.speed.y=-ball.speed.y; }
+            if(ball.y+ball.radius>HEIGHT){ ball.y=HEIGHT-ball.radius; ball.speed.y=-ball.speed.y; }
+            // 장애물
+            for(let r of obstacles) checkCollisionWithObstacle(r);
+            // 감속
+            ball.speed.x *=0.98; ball.speed.y*=0.98;
+            // 구멍 체크
+            let dist = distance(ball.x,ball.y,hole.x,hole.y);
+            if(dist<hole.radius+ball.radius){
+                let overlap = ball.radius+hole.radius - dist;
+                if(overlap/ball.radius>=0.42) state="clear";
+            }
+        }
+    }
+}
+
+function draw(){
+    if(state=="menu") drawMenu();
+    else if(state=="loading") drawLoading();
+    else if(state=="play") drawPlay();
+    else if(state=="clear") drawClear();
+}
+
+let lastTime = Date.now()/1000;
+function gameLoop(){
+    let now = Date.now()/1000;
+    let dt = now - lastTime;
+    lastTime = now;
+
+    update(dt);
+    draw();
+
+    requestAnimationFrame(gameLoop);
+}
+
+gameLoop();
+</script>
+</body>
+</html>
